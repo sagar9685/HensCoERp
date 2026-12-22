@@ -56,6 +56,8 @@ export default function UserDataTable() {
   const [handoverHistory, setHandoverHistory] = useState([]);
   const [showHistory, setShowHistory] = useState(false);
 
+  const [invoiceTRDate, setInvoiceTRDate] = useState("");
+
   const dispatch = useDispatch();
 
   const {
@@ -545,7 +547,10 @@ export default function UserDataTable() {
                   onQuickAmount={handleQuickAmount}
                   onHandover={handleHandover}
                   onClearSelection={clearSelection}
-                  onGenerateInvoice={() => setShowInvoice(true)}
+                  onGenerateInvoice={(remark, handoverDate) => {
+                    setInvoiceTRDate(handoverDate);
+                    setShowInvoice(true);
+                  }}
                   dLoading={dLoading} // <-- Add this
                   remark={remark}
                   setRemark={setRemark}
@@ -559,6 +564,7 @@ export default function UserDataTable() {
                   manualDenominations={manualDenominations}
                   totalHandoverAmount={totalHandoverAmount}
                   remark={remark}
+                  handoverDate={invoiceTRDate}
                   onClose={() => setShowInvoice(false)}
                 />
               )}

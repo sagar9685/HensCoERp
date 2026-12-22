@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useSelector, useDispatch } from "react-redux";
 import { toggleSidebar } from "../../features/uiSlice";
+
 // import { logout } from "../../features/authSlice"; // Apna auth action import karein
 import styles from "./UserSideBar.module.css";
 
@@ -43,6 +44,11 @@ const UserSideBar = () => {
       icon: "mdi mdi-book-open-page-variant",
       label: "Delivery Passbook",
     },
+    // {
+    //   path: "/daily-cash-report",
+    //   icon: "mdi mdi-cash-register",
+    //   label: "Daily Cash Report",
+    // },
     {
       path: "/delivery-pending",
       icon: "mdi mdi-truck-delivery",

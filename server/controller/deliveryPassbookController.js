@@ -602,3 +602,391 @@ exports.getDeliveryBoyPassbook = async (req, res) => {
     });
   }
 };
+
+// =====================================================
+// GET DELIVERY MAN DAILY CASH REPORT
+// GET /api/delivery-passbook/daily-report
+// =====================================================
+exports.getDeliveryDailyCashReport = async (req, res) => {
+  const startedAt = Date.now();
+
+  try {
+    const { deliveryManId, fromDate, toDate, page = 1, limit = 30 } = req.query;
+
+    const id = Number(deliveryManId);
+
+    // ==========================================
+    // VALIDATE DELIVERY MAN
+    // ==========================================
+
+    if (!Number.isInteger(id) || id <= 0 || id > 2147483647) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid DeliveryManID is required",
+      });
+    }
+
+    // ==========================================
+    // VALIDATE DATES
+    // ==========================================
+
+    const isValidDate = (value) => {
+      if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        return false;
+      }
+
+      const date = new Date(value + "T00:00:00.000Z");
+
+      return (
+        Number.isFinite(date.getTime()) &&
+        date.toISOString().slice(0, 10) === value &&
+        value >= "1753-01-01" &&
+        value <= "9999-12-30"
+      );
+    };
+
+    if (!isValidDate(fromDate) || !isValidDate(toDate) || fromDate > toDate) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid fromDate and toDate are required",
+      });
+    }
+
+    const DAY_MS = 86400000;
+
+    const startDate = Date.parse(fromDate);
+
+    const totalDays = (Date.parse(toDate) - startDate) / DAY_MS + 1;
+
+    if (totalDays > 3660) {
+      return res.status(400).json({
+        success: false,
+        message: "Maximum date range is 3660 days",
+      });
+    }
+
+    // ==========================================
+    // PAGINATION
+    // ==========================================
+
+    const pageNumber = Math.max(Math.floor(Number(page)) || 1, 1);
+
+    const pageLimit = Math.min(
+      Math.max(Math.floor(Number(limit)) || 30, 1),
+      100,
+    );
+
+    const offset = (pageNumber - 1) * pageLimit;
+
+    if (!Number.isSafeInteger(offset) || offset > 2147483647 - pageLimit) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid page number",
+      });
+    }
+
+    // ==========================================
+    // DATABASE CONNECTION
+    // ==========================================
+
+    const pool = await poolPromise;
+
+    const queryStart = Date.now();
+
+    // ==========================================
+    // SINGLE DATABASE REQUEST
+    // ==========================================
+
+    const result = await pool
+      .request()
+      .input("deliveryManId", sql.Int, id)
+      .input("fromDate", sql.Date, fromDate)
+      .input("toDate", sql.Date, toDate).query(`
+        SET NOCOUNT ON;
+
+        -- =====================================
+        -- RESULTSET 1: DELIVERY MAN DETAILS
+        -- =====================================
+
+        SELECT
+          DeliveryManID,
+          Name,
+          Area,
+          MobileNo
+        FROM dbo.DeliveryMen
+        WHERE DeliveryManID = @deliveryManId;
+
+
+        -- =====================================
+        -- RESULTSET 2: DAILY CASH SALES
+        -- =====================================
+
+        ;WITH CashTransactions AS
+        (
+          SELECT
+            op.PaymentReceivedDate AS ReportDate,
+            op.Amount
+
+          FROM dbo.OrderPayments op
+
+          INNER JOIN dbo.AssignedOrders ao
+            ON ao.AssignID = op.AssignID
+
+          WHERE ao.DeliveryManID = @deliveryManId
+            AND op.PaymentModeID = 1
+            AND op.PaymentReceivedDate >= @fromDate
+            AND op.PaymentReceivedDate <= @toDate
+
+          UNION ALL
+
+          SELECT
+            CAST(op.CreatedAt AS DATE),
+            op.Amount
+
+          FROM dbo.OrderPayments op
+
+          INNER JOIN dbo.AssignedOrders ao
+            ON ao.AssignID = op.AssignID
+
+          WHERE ao.DeliveryManID = @deliveryManId
+            AND op.PaymentModeID = 1
+            AND op.PaymentReceivedDate IS NULL
+            AND op.CreatedAt >= @fromDate
+            AND op.CreatedAt <
+                DATEADD(DAY, 1, @toDate)
+        )
+
+        SELECT
+          CONVERT(VARCHAR(10), ReportDate, 23)
+            AS ReportDate,
+
+          SUM(Amount) AS TotalCashSales
+
+        FROM CashTransactions
+
+        GROUP BY ReportDate;
+
+
+        -- =====================================
+        -- RESULTSET 3: DAILY CASH HANDOVER
+        -- USE ONLY HANDOVER DATE
+        -- =====================================
+
+        SELECT
+          CONVERT(
+            VARCHAR(10),
+            CAST(cd.HandoverDate AS DATE),
+            23
+          ) AS ReportDate,
+
+          SUM(cd.TotalHandoverAmount)
+            AS TotalHandover
+
+        FROM dbo.CashDepartment cd
+
+        WHERE cd.DeliveryManId = @deliveryManId
+
+          AND cd.HandoverDate >= @fromDate
+
+          AND cd.HandoverDate <
+              DATEADD(DAY, 1, @toDate)
+
+        GROUP BY CAST(cd.HandoverDate AS DATE);
+      `);
+
+    const queryTime = Date.now() - queryStart;
+
+    // ==========================================
+    // EXTRACT RECORDSETS
+    // ==========================================
+
+    const deliveryMan = result.recordsets[0]?.[0];
+
+    if (!deliveryMan) {
+      return res.status(404).json({
+        success: false,
+        message: "Delivery man not found",
+      });
+    }
+
+    // ==========================================
+    // SAFE FINANCIAL CALCULATION IN PAISE
+    // ==========================================
+
+    const safeInteger = (value) => {
+      if (!Number.isSafeInteger(value)) {
+        throw new Error("Cash amount exceeds safe range");
+      }
+
+      return value;
+    };
+
+    const toPaise = (value) =>
+      safeInteger(Math.round(Number(value ?? 0) * 100));
+
+    // ==========================================
+    // CASH SALES MAP
+    // ==========================================
+
+    const salesMap = new Map(
+      (result.recordsets[1] || []).map((row) => [
+        row.ReportDate,
+        toPaise(row.TotalCashSales),
+      ]),
+    );
+
+    // ==========================================
+    // CASH HANDOVER MAP
+    // ==========================================
+
+    const handoverMap = new Map(
+      (result.recordsets[2] || []).map((row) => [
+        row.ReportDate,
+        toPaise(row.TotalHandover),
+      ]),
+    );
+
+    // ==========================================
+    // SUMMARY VARIABLES
+    // ==========================================
+
+    let totalCashSales = 0;
+    let totalHandover = 0;
+
+    let pendingDays = 0;
+    let settledDays = 0;
+    let excessDays = 0;
+
+    const data = [];
+
+    // ==========================================
+    // GENERATE DATE-WISE REPORT
+    // ==========================================
+
+    for (let i = 0; i < totalDays; i++) {
+      const reportDate = new Date(startDate + i * DAY_MS)
+        .toISOString()
+        .slice(0, 10);
+
+      const sales = salesMap.get(reportDate) ?? 0;
+
+      const handover = handoverMap.get(reportDate) ?? 0;
+
+      // Only selected day's cash difference
+
+      const remaining = safeInteger(sales - handover);
+
+      // Complete selected period totals
+
+      totalCashSales = safeInteger(totalCashSales + sales);
+
+      totalHandover = safeInteger(totalHandover + handover);
+
+      // ========================================
+      // DAILY STATUS
+      // ========================================
+
+      let status = "Settled";
+
+      if (remaining > 0) {
+        status = "Pending";
+        pendingDays++;
+      } else if (remaining < 0) {
+        status = "Excess Handover";
+        excessDays++;
+      } else {
+        settledDays++;
+      }
+
+      // ========================================
+      // STORE ONLY REQUESTED PAGE RECORDS
+      // ========================================
+
+      if (i >= offset && i < offset + pageLimit) {
+        data.push({
+          RowNumber: i + 1,
+
+          ReportDate: reportDate,
+
+          TotalCashSales: sales / 100,
+
+          TotalHandover: handover / 100,
+
+          Remaining: remaining / 100,
+
+          Status: status,
+        });
+      }
+    }
+
+    // ==========================================
+    // PAGINATION AND PERFORMANCE
+    // ==========================================
+
+    const totalPages = Math.ceil(totalDays / pageLimit);
+
+    const totalTime = Date.now() - startedAt;
+
+    res.setHeader("X-Response-Time", `${totalTime}ms`);
+
+    res.setHeader(
+      "Server-Timing",
+      `db;dur=${queryTime}, total;dur=${totalTime}`,
+    );
+
+    // ==========================================
+    // FINAL RESPONSE
+    // ==========================================
+
+    return res.status(200).json({
+      success: true,
+
+      deliveryMan,
+
+      filter: {
+        fromDate,
+        toDate,
+        deliveryManId: id,
+      },
+
+      summary: {
+        totalCashSales: totalCashSales / 100,
+
+        totalHandover: totalHandover / 100,
+
+        totalRemaining: safeInteger(totalCashSales - totalHandover) / 100,
+
+        totalDays,
+
+        pendingDays,
+
+        settledDays,
+
+        excessDays,
+      },
+
+      pagination: {
+        page: pageNumber,
+
+        limit: pageLimit,
+
+        totalRecords: totalDays,
+
+        totalPages,
+
+        hasNextPage: pageNumber < totalPages,
+
+        hasPreviousPage: pageNumber > 1 && totalPages > 0,
+      },
+
+      data,
+    });
+  } catch (error) {
+    console.error("getDeliveryDailyCashReport:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch daily cash report",
+    });
+  }
+};

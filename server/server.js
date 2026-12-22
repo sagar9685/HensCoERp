@@ -5,6 +5,8 @@ const compression = require("compression");
 const http = require("http");
 const { Server } = require("socket.io");
 
+const { startDailyReportJob } = require("./jobs/dailyReportJob");
+
 const customerRoutes = require("./routes/customerRoutes");
 const orderRoutes = require("./routes/orderRoutes");
 const productRoutes = require("./routes/productRoutes");
@@ -87,6 +89,9 @@ io.on("connection", (socket) => {
 
 /* Server listen */
 const PORT = process.env.PORT || 5005;
+
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+
+  startDailyReportJob();
 });

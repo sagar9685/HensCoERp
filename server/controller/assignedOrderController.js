@@ -1,79 +1,6 @@
 const { sql, poolPromise } = require("../utils/db");
 const whatsapp = require("../whatsapp/client"); // Jo client humne banaya tha
 
-// CREATE Assigned Order
-// exports.assignOrder = async (req, res) => {
-//   const {
-//     orderId,
-//     deliveryManId,
-//     otherDeliveryManName,
-//     deliveryDate,
-//     remark,
-//     username,
-//   } = req.body;
-//   console.log("ASSIGN ORDER BODY:", req.body);
-
-//   try {
-//     const pool = await poolPromise;
-
-//     const check = await pool
-//       .request()
-//       .input("OrderID", sql.Int, orderId)
-//       .query("SELECT AssignID FROM AssignedOrders WHERE OrderID = @OrderID");
-
-//     if (check.recordset.length > 0) {
-//       // REASSIGN
-//       await pool
-//         .request()
-//         .input("OrderID", sql.Int, orderId)
-//         .input("DeliveryManID", sql.Int, deliveryManId || null)
-//         .input(
-//           "OtherDeliveryManName",
-//           sql.NVarChar,
-//           otherDeliveryManName || null,
-//         )
-//         .input("DeliveryDate", sql.Date, deliveryDate)
-//         .input("Remark", sql.NVarChar, remark || null)
-//         .input("ReassignedBy", sql.NVarChar, username).query(`
-//           UPDATE AssignedOrders
-//           SET
-//             DeliveryManID = @DeliveryManID,
-//             OtherDeliveryManName = @OtherDeliveryManName,
-//             DeliveryDate = @DeliveryDate,
-//             Remark = @Remark,
-//             ReassignedBy = @ReassignedBy
-//           WHERE OrderID = @OrderID
-//         `);
-
-//       return res.json({ message: "Order reassigned successfully" });
-//     } else {
-//       // FIRST ASSIGN
-//       await pool
-//         .request()
-//         .input("OrderID", sql.Int, orderId)
-//         .input("DeliveryManID", sql.Int, deliveryManId || null)
-//         .input(
-//           "OtherDeliveryManName",
-//           sql.NVarChar,
-//           otherDeliveryManName || null,
-//         )
-//         .input("DeliveryDate", sql.Date, deliveryDate)
-//         .input("Remark", sql.NVarChar, remark || null)
-//         .input("AssignedBy", sql.NVarChar, username).query(`
-//           INSERT INTO AssignedOrders
-//           (OrderID, DeliveryManID, OtherDeliveryManName, DeliveryDate, Remark, DeliveryStatus, AssignedBy)
-//           VALUES
-//           (@OrderID, @DeliveryManID, @OtherDeliveryManName, @DeliveryDate, @Remark, 'Pending', @AssignedBy)
-//         `);
-
-//       return res.status(201).json({ message: "Order assigned successfully" });
-//     }
-//   } catch (err) {
-//     console.error("Assign error:", err);
-//     res.status(500).json({ message: err.message });
-//   }
-// };
-
 exports.assignOrder = async (req, res) => {
   const { orderId, deliveryManId, otherDeliveryManName, remark, username } =
     req.body;
@@ -277,8 +204,11 @@ exports.assignOrder = async (req, res) => {
       );
 
       if (available < qtyNeeded) {
-        throw new Error(
-          `Insufficient stock for ${product}. Required: ${qtyNeeded}, Available: ${available}`,
+        console.warn(
+          `Negative stock allowed for ${product}. ` +
+            `Required: ${qtyNeeded}, ` +
+            `Available: ${available}, ` +
+            `Remaining: ${available - qtyNeeded}`,
         );
       }
     }

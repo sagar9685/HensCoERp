@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import styles from "./UserDataTable.module.css";
 import { DENOMINATIONS } from "../../../features/denominationSlice";
 import { useSelector } from "react-redux";
@@ -34,6 +34,23 @@ export default function DeliveryManDetails({
   const [showOrders, setShowOrders] = useState(false);
   const [handoverDate, setHandoverDate] = useState(getTodayDate);
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handoverLock = useRef(false);
+
+  const isProcessing = dLoading || isSubmitting;
+
+  useEffect(() => {
+    if (success && !dLoading) {
+      DENOMINATIONS.forEach((noteValue) => {
+        onNoteCountChange(noteValue, "0");
+      });
+
+      setRemark("");
+      setHandoverDate(getTodayDate());
+    }
+  }, [success, dLoading]);
+
   if (!selected) {
     return (
       <div className={styles.detailCard}>
@@ -51,6 +68,31 @@ export default function DeliveryManDetails({
       </div>
     );
   }
+
+  const handleHandover = async () => {
+    if (
+      handoverLock.current ||
+      isProcessing ||
+      totalHandoverAmount <= 0 ||
+      totalHandoverAmount > selected.TotalCash ||
+      !handoverDate ||
+      handoverDate < "2026-02-11"
+    ) {
+      return;
+    }
+
+    handoverLock.current = true;
+    setIsSubmitting(true);
+
+    try {
+      await onHandover(handoverDate, remark);
+    } catch (error) {
+      console.error("Handover failed:", error);
+    } finally {
+      handoverLock.current = false;
+      setIsSubmitting(false);
+    }
+  };
 
   return (
     <>
@@ -175,6 +217,7 @@ export default function DeliveryManDetails({
                     placeholder="0"
                     className={styles.noteInputField}
                     value={manualDenominations[noteValue]}
+                    disabled={isProcessing}
                     onChange={(e) =>
                       onNoteCountChange(noteValue, e.target.value)
                     }
@@ -211,15 +254,16 @@ export default function DeliveryManDetails({
             {/* HANDOVER BUTTON */}
             <button
               className={styles.handoverButton}
-              onClick={() => onHandover(handoverDate, remark)}
+              onClick={handleHandover}
               disabled={
-                dLoading ||
+                isProcessing ||
                 totalHandoverAmount <= 0 ||
+                totalHandoverAmount > selected.TotalCash ||
                 !handoverDate ||
                 handoverDate < "2026-02-11"
               }
             >
-              {dLoading
+              {isProcessing
                 ? "Processing..."
                 : `💸 Confirm Handover (₹${totalHandoverAmount})`}
             </button>
@@ -239,7 +283,7 @@ export default function DeliveryManDetails({
             </button> */}
             <button
               className={styles.secondaryButton}
-              onClick={() => onGenerateInvoice(remark)}
+              onClick={() => onGenerateInvoice(remark, handoverDate)}
               disabled={totalHandoverAmount <= 0}
             >
               🧾 Generate Invoice

@@ -33,7 +33,9 @@ import AdminViewStock from "./component/AdminOrderModal/AdminViewStock";
 import HandoverReport from "./component/Reports/HandOverReport";
 import NoteList from "./component/AdminOrderModal/NoteList";
 import DeliveryPassbook from "./component/DeliveryPassbook/DeliveryPassbook";
+import DailyCashReport from "./component/DailyCashReport/DailyCashPassbookReport";
 import DeliveryPending from "./component/DeliveryPending/DeliveryPending";
+
 import { useEffect } from "react";
 import axios from "axios";
 
@@ -343,6 +345,15 @@ function App() {
           element={
             <ProtectedRoute userOnly={true}>
               <DeliveryPassbook />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/daily-cash-report"
+          element={
+            <ProtectedRoute userOnly={true}>
+              <DailyCashReport />
             </ProtectedRoute>
           }
         />
